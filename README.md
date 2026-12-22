@@ -48,9 +48,14 @@ REST-API/
     │   ├── example/
     │   │   └── stats.hpp                   Демо: статистика (как пример)
     │   └── individual/
-    │       ├── task.hpp                    Каркас индивидуального задания (не трогать)
+    │       ├── task.hpp                    Роуты индивидуального варианта
+    │       ├── variant_mine.hpp            Вариант: оценка кредитного портфеля банка
+    │       ├── variant_portfolio.hpp       Алиас имени варианта
     │       ├── variant_roi.hpp             Пример: ROMI/ROAS
     │       └── README.md                   ТЗ-Инструкция к выполнению
+├── tests/
+│   ├── api_audit.py                        Проверка 35 запросов к серверу
+│   └── module_tests.py                     Проверка 39 случаев модуля варианта
     │
     └── lib/
         ├── httplib.h                       Сторонний HTTP-движок
@@ -176,6 +181,40 @@ curl http://localhost:8080/api/v1.1/auth/users \
   -H "Authorization: Bearer <USER_TOKEN>"
 ```
 
+
+## Индивидуальный вариант
+
+**Система оценки кредитного портфеля банка** (`src/modules/individual/variant_mine.hpp`).
+Шесть входных полей: `total_exposure`, `avg_pd`, `avg_lgd`, `largest_loan`,
+`capital`, `stress_multiplier`. Выход: `expected_loss`, `loss_rate_pct`,
+`concentration_pct`, `concentration_level`, `stress_loss`,
+`capital_adequacy_pct`, `capital_status`.
+
+Контрольный пример:
+
+```bash
+curl -X POST http://localhost:8080/api/v1.1/works/calc-individual \
+  -H "Content-Type: application/json" -H "Authorization: Bearer <TOKEN>" \
+  -d '{"total_exposure":1000000,"avg_pd":2,"avg_lgd":45,
+       "largest_loan":150000,"capital":60000,"stress_multiplier":3}'
+# {"expected_loss":9000,"loss_rate_pct":0.9,"concentration_pct":15,
+#  "concentration_level":"medium","stress_loss":27000,
+#  "capital_adequacy_pct":222.2222,"capital_status":"sufficient"}
+```
+
+Дополнительный эндпоинт `GET /api/v1.1/admin/run-tests-individual` (admin/owner)
+запускает 20 встроенных автотестов модуля.
+
+### Автоматическая проверка
+
+При работающем сервере:
+
+```bash
+python tests/api_audit.py
+python tests/module_tests.py
+```
+
+---
 
 ## Решение проблем
 
