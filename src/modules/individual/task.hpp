@@ -13,8 +13,8 @@
 // ────────────────────────────────────────────────────────────────────────────
 // ПОДКЛЮЧИТЕ СВОЙ ВАРИАНТ ЗДЕСЬ (замените одну строку).
 // ────────────────────────────────────────────────────────────────────────────
-#include "variant_roi.hpp"
-// #include "variant_mine.hpp"
+// #include "variant_roi.hpp"
+#include "variant_mine.hpp"   // алиас: variant_portfolio.hpp
 
 namespace Individual {
     using namespace std;
@@ -35,15 +35,14 @@ namespace Individual {
                 JObj o; o.str("error", err);
                 res.status = 400;
                 res.set_content(o.str(), "application/json");
+                save_work(uid, "individual", req.body, o.str());   // ошибка тоже сохраняется
                 return;
             }
 
             auto out = TaskVariant::calculate(in);
             string result = TaskVariant::to_json(out);
 
-            db_run("INSERT INTO works (user_id,datetime,input_json,result_json) "
-                   "VALUES (?,?,?,?);",
-                   {to_string(uid), now_iso(), req.body, result});
+            save_work(uid, "individual", req.body, result);
             res.set_content(result, "application/json");
         });
 
@@ -62,16 +61,42 @@ namespace Individual {
             JArr arr;
             for (auto& r : db_all(
                 "SELECT id,datetime,input_json,result_json FROM works "
-                "WHERE user_id=" + to_string(uid) +
+                "WHERE user_id=" + to_string(uid) + " AND module='individual'" +
                 " ORDER BY id DESC LIMIT " + to_string(limit) + ";")) {
                 JObj o;
                 o.int_("id", stoll(r[0]));
                 o.str("datetime", r[1]);
-                o.raw("input", r[2]);
+                o.raw("input", json_or_string(r[2]));
                 o.raw("result", r[3]);
                 arr.add(o.str());
             }
             res.set_content(arr.str(), "application/json");
+        });
+
+        // ─── GET /admin/run-tests-individual (admin/owner) ──────────────────
+        svr.Get("/api/v1.1/admin/run-tests-individual", [](const Request& req, Response& res) {
+            string role, name;
+            if (!Auth::require_admin(req, res, role, name)) return;
+
+            auto tests = TaskVariant::self_test();
+            int passed = 0;
+            JArr cases;
+            for (size_t i = 0; i < tests.size(); ++i) {
+                if (tests[i].second) passed++;
+                JObj o;
+                o.int_("tc_id", (long long)(i + 1));
+                o.str("name", tests[i].first);
+                o.str("status", tests[i].second ? "PASSED" : "FAILED");
+                cases.add(o.str());
+            }
+            int total = (int)tests.size();
+            JObj rep;
+            rep.str("status", passed == total ? "success" : "failed");
+            rep.int_("total_tests", total);
+            rep.int_("passed", passed);
+            rep.int_("failed", total - passed);
+            rep.raw("test_cases", cases.str());
+            res.set_content(rep.str(), "application/json");
         });
     }
 }

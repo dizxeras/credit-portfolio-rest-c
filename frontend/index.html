@@ -256,6 +256,7 @@
       <button onclick="loadPreset('users-del')"><span class="method-tag delete">DELETE</span>Удалить пользователя</button>
       <button onclick="loadPreset('admin-stats')"><span class="method-tag get">GET</span>Системный журнал (логи)</button>
       <button onclick="loadPreset('run-tests')"><span class="method-tag get">GET</span>Запустить встроенные тесты</button>
+      <button onclick="loadPreset('run-tests-ind')"><span class="method-tag get">GET</span>Автотесты модуля варианта</button>
     </div>
   </div>
 </aside>
@@ -352,11 +353,12 @@ const PRESETS = {
   "calc-ind": {
     method: "POST", url: API + "/works/calc-individual",
     body: JSON.stringify({
-      marketing_spend: 10000.0,
-      attributed_revenue: 25000.0,
-      agency_fee: 1500.0,
-      production_cost: 500.0,
-      period_days: 30
+      total_exposure: 1000000.0,
+      avg_pd: 2.0,
+      avg_lgd: 45.0,
+      largest_loan: 150000.0,
+      capital: 60000.0,
+      stress_multiplier: 3.0
     }, null, 2)
   },
   "works-hist-ind": {
@@ -375,7 +377,8 @@ const PRESETS = {
     body: JSON.stringify({username: "alice"}, null, 2)
   },
   "admin-stats": { method: "GET", url: API + "/admin/stats", body: "" },
-  "run-tests":   { method: "GET", url: API + "/admin/run-tests", body: "" }
+  "run-tests":     { method: "GET", url: API + "/admin/run-tests", body: "" },
+  "run-tests-ind": { method: "GET", url: API + "/admin/run-tests-individual", body: "" }
 };
 
 function loadPreset(name) {
