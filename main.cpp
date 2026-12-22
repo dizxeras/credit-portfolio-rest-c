@@ -29,18 +29,33 @@ int main() {
     svr.set_payload_max_length(1024 * 1024);
 
     // ---- 4. Логирование запросов ----
+    // Каждый запрос фиксируется и в консоли, и в таблице logs (с datetime).
     svr.set_logger([](const httplib::Request& req, const httplib::Response& res) {
         std::cout << "[" << req.method << "] " << req.path
                   << " -> " << res.status << std::endl;
     });
 
     // ---- 5. Единый формат ошибок ----
+    // Тело, уже сформированное обработчиком (например {"error": "..."}),
+    // не затирается; для пустых ответов текст зависит от кода.
     svr.set_error_handler([](const httplib::Request& req, httplib::Response& res) {
-        JObj o;
-        o.int_("status", res.status);
-        o.str("error", "Request failed");
-        o.str("path", req.path);
-        res.set_content(o.str(), "application/json");
+        if (res.body.empty()) {
+            const char* text = "Request failed";
+            switch (res.status) {
+                case 400: text = "Bad Request"; break;
+                case 401: text = "Unauthorized"; break;
+                case 403: text = "Forbidden"; break;
+                case 404: text = "Not Found"; break;
+                case 409: text = "Conflict"; break;
+                case 500: text = "Internal Server Error"; break;
+                default: break;
+            }
+            JObj o;
+            o.int_("status", res.status);
+            o.str("error", text);
+            o.str("path", req.path);
+            res.set_content(o.str(), "application/json");
+        }
     });
 
     // ---- 6. Перехват исключений ----
