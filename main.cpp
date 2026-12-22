@@ -33,6 +33,10 @@ int main() {
     svr.set_logger([](const httplib::Request& req, const httplib::Response& res) {
         std::cout << "[" << req.method << "] " << req.path
                   << " -> " << res.status << std::endl;
+        std::string status = res.status >= 500 ? "ERROR"
+                           : res.status >= 400 ? "FAILED" : "SUCCESS";
+        write_log(status, req.method + " " + req.path + " -> " +
+                          std::to_string(res.status));
     });
 
     // ---- 5. Единый формат ошибок ----
