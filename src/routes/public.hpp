@@ -35,9 +35,10 @@ namespace Public {
 
             JObj o;
             o.int_("total_accounts",          count("SELECT COUNT(*) FROM users;"));
-            o.int_("successful_calculations", count("SELECT COUNT(*) FROM works;"));
+            o.int_("successful_calculations",
+                   count("SELECT COUNT(*) FROM works WHERE result_json NOT LIKE '%\"error\"%';"));
             o.int_("failed_validations",
-                   count("SELECT COUNT(*) FROM works WHERE result_json LIKE '%error%';"));
+                   count("SELECT COUNT(*) FROM works WHERE result_json LIKE '%\"error\"%';"));
             res.set_content(o.str(), "application/json");
         });
 
@@ -58,7 +59,7 @@ namespace Public {
                 o.int_("id", stoll(r[0]));
                 o.str("username", r[1]);
                 o.str("datetime", r[2]);
-                o.raw("input", r[3]);
+                o.raw("input", json_or_string(r[3]));
                 o.raw("result", r[4]);
                 arr.add(o.str());
             }
@@ -68,10 +69,7 @@ namespace Public {
         // ─── 3. Логи (только admin/owner) ───────────────────────────────────
         svr.Get("/api/v1.1/admin/stats", [](const Request& req, Response& res) {
             string role, name;
-            if (!Auth::auth(req, role, name) || !Auth::admin(role)) {
-                res.status = 403;
-                return;
-            }
+            if (!Auth::require_admin(req, res, role, name)) return;
 
             JArr arr;
             for (auto& r : db_all(
