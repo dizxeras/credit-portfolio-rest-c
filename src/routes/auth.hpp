@@ -61,6 +61,40 @@ namespace Auth {
         return r == "admin" || r == "owner";
     }
 
+    // По п. 3.4 ТЗ: owner управляет всеми, admin — только собой и группой user.
+    inline bool can_manage(const string& role, const string& name,
+                           const string& target, const string& target_role) {
+        if (target.empty() || target == "owner1") return false;
+        if (role == "owner") return true;
+        if (role == "admin") return target == name || target_role == "user";
+        return false;
+    }
+
+    // Удаление: admin удаляет только группу user (в т.ч. не себя), owner — всех кроме owner1.
+    inline bool can_delete(const string& role, const string& target,
+                           const string& target_role) {
+        if (target.empty() || target == "owner1") return false;
+        if (role == "owner") return true;
+        if (role == "admin") return target_role == "user";
+        return false;
+    }
+
+    // Единая проверка админ-доступа: нет токена -> 401, нет прав -> 403.
+    inline bool require_admin(const Request& req, Response& res,
+                              string& role, string& name) {
+        if (!auth(req, role, name)) {
+            res.status = 401;
+            res.set_content("{\"error\":\"Unauthorized\"}", "application/json");
+            return false;
+        }
+        if (!admin(role)) {
+            res.status = 403;
+            res.set_content("{\"error\":\"Forbidden\"}", "application/json");
+            return false;
+        }
+        return true;
+    }
+
     inline void init_routes(Server& svr) {
 
         // ─── 1. Регистрация ─────────────────────────────────────────────────
@@ -153,7 +187,7 @@ namespace Auth {
         // ─── 5. Список пользователей (admin/owner) ──────────────────────────
         svr.Get("/api/v1.1/auth/users", [](const Request& req, Response& res) {
             string role, name;
-            if (!auth(req, role, name) || !admin(role)) { res.status = 403; return; }
+            if (!require_admin(req, res, role, name)) return;
 
             JArr arr;
             for (auto& r : db_all("SELECT id,username,role FROM users;")) {
@@ -176,7 +210,13 @@ namespace Auth {
             string np = jget(req.body, "new_password");
 
             JObj o;
+            auto target_row = db_row("SELECT id,role FROM users WHERE username=?;", {target});
+
             if (target != name && !admin(role)) {
+                res.status = 403; o.str("error", "Forbidden");
+            } else if (target_row.empty()) {
+                res.status = 404; o.str("error", "User not found");
+            } else if (target != name && !can_manage(role, name, target, target_row[1])) {
                 res.status = 403; o.str("error", "Forbidden");
             } else if (np.size() < 4) {
                 res.status = 400; o.str("error", "Password too short");
@@ -191,25 +231,26 @@ namespace Auth {
         });
 
         // ─── 7. Удаление пользователя (admin/owner) ─────────────────────────
-                // ─── 7. Удаление пользователя (admin/owner) ─────────────────────────
         svr.Delete("/api/v1.1/auth/users", [](const Request& req, Response& res) {
             string role, name;
-            if (!auth(req, role, name) || !admin(role)) { res.status = 403; return; }
+            if (!require_admin(req, res, role, name)) return;
 
             string target = jget(req.body, "username");
+            auto target_row = db_row("SELECT id,role FROM users WHERE username=?;", {target});
 
             JObj o;
-            // Защита от удаления владельца и пустого имени.
-            if (target.empty() || target == "owner1") {
-                res.status = 400;
-                o.str("error", "Invalid target");
-            }
             // Проверяем, что пользователь существует, ДО удаления.
-            else if (db_row("SELECT id FROM users WHERE username=?;", {target}).empty()) {
+            if (target_row.empty()) {
                 res.status = 404;
                 o.str("error", "User not found");
             }
-            else if (db_run("DELETE FROM users WHERE username=?;", {target})) {
+            // owner1 удалить нельзя; admin удаляет только группу user.
+            else if (!can_delete(role, target, target_row[1])) {
+                res.status = 403;
+                o.str("error", "Forbidden");
+            }
+            else if (db_run("DELETE FROM users WHERE username=?;", {target}) &&
+                     db_run("DELETE FROM sessions WHERE user_id=?;", {target_row[0]})) {
                 write_log("SUCCESS", "User deleted: " + target);
                 o.str("status", "User deleted");
             }
