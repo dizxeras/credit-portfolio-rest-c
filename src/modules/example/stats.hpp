@@ -52,6 +52,7 @@ namespace Example {
                 JObj o; o.str("error", err);
                 res.status = 400;
                 res.set_content(o.str(), "application/json");
+                save_work(uid, "example", req.body, o.str());
                 return;
             }
 
@@ -81,10 +82,8 @@ namespace Example {
 
             string result = o.str();
 
-            // Записываем с явным datetime (в C++), а не через SQL-функцию.
-            db_run("INSERT INTO works (user_id,datetime,input_json,result_json) "
-                   "VALUES (?,?,?,?);",
-                   {to_string(uid), now_iso(), req.body, result});
+            // Записываем с явным datetime и меткой модуля.
+            save_work(uid, "example", req.body, result);
             res.set_content(result, "application/json");
         });
 
@@ -103,12 +102,12 @@ namespace Example {
             JArr arr;
             for (auto& r : db_all(
                 "SELECT id,datetime,input_json,result_json FROM works "
-                "WHERE user_id=" + to_string(uid) +
+                "WHERE user_id=" + to_string(uid) + " AND module='example'" +
                 " ORDER BY id DESC LIMIT " + to_string(limit) + ";")) {
                 JObj o;
                 o.int_("id", stoll(r[0]));
                 o.str("datetime", r[1]);
-                o.raw("input", r[2]);
+                o.raw("input", json_or_string(r[2]));
                 o.raw("result", r[3]);
                 arr.add(o.str());
             }
