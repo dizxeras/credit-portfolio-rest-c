@@ -18,6 +18,7 @@
 #include <ctime>
 #include "lib/sqlite_loader.hpp"
 #include "crypto.hpp"
+#include "json.hpp"
 
 // ---------------------------------------------------------------------------
 // Глобальные ресурсы.
@@ -89,11 +90,27 @@ inline std::vector<std::string> db_row(const std::string& sql,
     return all.empty() ? std::vector<std::string>{} : std::move(all[0]);
 }
 
+inline std::string now_iso();
+
 // ---------------------------------------------------------------------------
 // Запись в системный лог.
 // ---------------------------------------------------------------------------
 inline void write_log(const std::string& status, const std::string& msg) {
-    db_run("INSERT INTO logs (status,message) VALUES (?,?);", {status, msg});
+    db_run("INSERT INTO logs (datetime,status,message) VALUES (?,?,?);",
+           {now_iso(), status, msg});
+}
+
+// ---------------------------------------------------------------------------
+// Сохранение результата (или ошибки валидации) в таблицу works.
+// Некорректное тело запроса экранируется как JSON-строка, чтобы не ломать
+// ответы /history и /works/history.
+// ---------------------------------------------------------------------------
+inline bool save_work(int uid, const std::string& module,
+                      const std::string& input, const std::string& result) {
+    return db_run(
+        "INSERT INTO works (user_id,datetime,input_json,result_json,module) "
+        "VALUES (?,?,?,?,?);",
+        {std::to_string(uid), now_iso(), json_or_string(input), result, module});
 }
 
 // ---------------------------------------------------------------------------
@@ -159,13 +176,18 @@ inline bool init_database() {
         "  user_id INTEGER,"
         "  datetime TEXT,"
         "  input_json TEXT,"
-        "  result_json TEXT);"
+        "  result_json TEXT,"
+        "  module TEXT DEFAULT 'example');"
         "CREATE TABLE IF NOT EXISTS logs ("
         "  id INTEGER PRIMARY KEY AUTOINCREMENT,"
         "  datetime TEXT,"
         "  status TEXT,"
         "  message TEXT);",
         nullptr, nullptr, nullptr);
+
+    // Базы, созданные старой версией сервера: добавляем столбец module.
+    sqlite3_exec(db, "ALTER TABLE works ADD COLUMN module TEXT DEFAULT 'example';",
+                 nullptr, nullptr, nullptr);
 
     const char* seeds[][3] = {
         {"owner1", "owner1", "owner"},

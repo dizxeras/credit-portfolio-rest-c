@@ -17,6 +17,9 @@
 
 #include <string>
 #include <sstream>
+#include <cctype>
+#include <cstddef>
+#include <cstring>
 
 // ---------------------------------------------------------------------------
 // Экранирование строки для JSON.
@@ -115,3 +118,116 @@ struct JArr {
 
     std::string str() const { return "[" + body + "]"; }
 };
+
+// ---------------------------------------------------------------------------
+// Проверка, что строка является корректным JSON-значением.
+// Нужен, чтобы произвольное (в т.ч. битое) тело запроса не ломало
+// JSON-ответы /history и /works/history.
+// ---------------------------------------------------------------------------
+namespace json_detail {
+    inline void skip_ws(const std::string& s, size_t& i) {
+        while (i < s.size() && (s[i] == ' ' || s[i] == '\t' || s[i] == '\n' || s[i] == '\r')) ++i;
+    }
+
+    inline bool value(const std::string& s, size_t& i, int depth = 0);
+
+    inline bool quoted(const std::string& s, size_t& i) {
+        if (i >= s.size() || s[i] != '"') return false;
+        ++i;
+        while (i < s.size()) {
+            char c = s[i++];
+            if (c == '"') return true;
+            if (c == '\\') {
+                if (i >= s.size()) return false;
+                char e = s[i++];
+                if (e == 'u') {
+                    for (int k = 0; k < 4; ++k)
+                        if (i >= s.size() || !std::isxdigit((unsigned char)s[i++])) return false;
+                } else if (!std::strchr("\"\\/bfnrt", e)) return false;
+            } else if ((unsigned char)c < 0x20) return false;
+        }
+        return false;
+    }
+
+    inline bool number(const std::string& s, size_t& i) {
+        size_t start = i;
+        if (i < s.size() && s[i] == '-') ++i;
+        if (i >= s.size()) return false;
+        if (s[i] == '0') ++i;
+        else if (std::isdigit((unsigned char)s[i])) {
+            while (i < s.size() && std::isdigit((unsigned char)s[i])) ++i;
+        } else return false;
+        if (i < s.size() && s[i] == '.') {
+            ++i;
+            if (i >= s.size() || !std::isdigit((unsigned char)s[i])) return false;
+            while (i < s.size() && std::isdigit((unsigned char)s[i])) ++i;
+        }
+        if (i < s.size() && (s[i] == 'e' || s[i] == 'E')) {
+            ++i;
+            if (i < s.size() && (s[i] == '+' || s[i] == '-')) ++i;
+            if (i >= s.size() || !std::isdigit((unsigned char)s[i])) return false;
+            while (i < s.size() && std::isdigit((unsigned char)s[i])) ++i;
+        }
+        return i > start;
+    }
+
+    inline bool literal(const std::string& s, size_t& i, const char* lit) {
+        size_t n = std::char_traits<char>::length(lit);
+        if (s.compare(i, n, lit) != 0) return false;
+        i += n;
+        return true;
+    }
+
+    inline bool value(const std::string& s, size_t& i, int depth) {
+        if (depth > 64) return false;
+        skip_ws(s, i);
+        if (i >= s.size()) return false;
+        char c = s[i];
+        if (c == '"') return quoted(s, i);
+        if (c == '-' || std::isdigit((unsigned char)c)) return number(s, i);
+        if (c == 't') return literal(s, i, "true");
+        if (c == 'f') return literal(s, i, "false");
+        if (c == 'n') return literal(s, i, "null");
+        if (c == '{') {
+            ++i; skip_ws(s, i);
+            if (i < s.size() && s[i] == '}') { ++i; return true; }
+            while (true) {
+                skip_ws(s, i);
+                if (!quoted(s, i)) return false;
+                skip_ws(s, i);
+                if (i >= s.size() || s[i] != ':') return false;
+                ++i;
+                if (!value(s, i, depth + 1)) return false;
+                skip_ws(s, i);
+                if (i < s.size() && s[i] == ',') { ++i; continue; }
+                if (i < s.size() && s[i] == '}') { ++i; return true; }
+                return false;
+            }
+        }
+        if (c == '[') {
+            ++i; skip_ws(s, i);
+            if (i < s.size() && s[i] == ']') { ++i; return true; }
+            while (true) {
+                if (!value(s, i, depth + 1)) return false;
+                skip_ws(s, i);
+                if (i < s.size() && s[i] == ',') { ++i; continue; }
+                if (i < s.size() && s[i] == ']') { ++i; return true; }
+                return false;
+            }
+        }
+        return false;
+    }
+}
+
+inline bool json_valid(const std::string& s) {
+    size_t i = 0;
+    json_detail::skip_ws(s, i);
+    if (!json_detail::value(s, i)) return false;
+    json_detail::skip_ws(s, i);
+    return i == s.size();
+}
+
+// Возвращает тело как есть, если это валидный JSON, иначе — как JSON-строку.
+inline std::string json_or_string(const std::string& s) {
+    return json_valid(s) ? s : ("\"" + jesc(s) + "\"");
+}
