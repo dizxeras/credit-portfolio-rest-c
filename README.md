@@ -1,5 +1,7 @@
 # Описание проекта (REST-API C++ RBAC)
 
+Публичный репозиторий курсовой работы: https://github.com/dizxeras/credit-portfolio-rest-c
+
 Проект собирается **без внешних зависимостей** (кроме SQLite) и работает
 на Windows, Linux и macOS
 
